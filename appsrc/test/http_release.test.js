@@ -34,6 +34,25 @@ let listener, origin;
 test.after(async () => { if (listener) await new Promise(resolve => listener.close(resolve)); listener = null; global.fetch = nativeFetch; });
 async function ready() { if (!listener) { listener = app.listen(0, '127.0.0.1'); await new Promise(resolve => listener.once('listening', resolve)); origin = 'http://127.0.0.1:' + listener.address().port; } }
 async function request(url, { method = 'GET', id = 'admin', role = 'admin', body, headers = {}, anonymous = false } = {}) { await ready(); const response = await nativeFetch(origin + url, { method, redirect:'manual', headers: { ...(anonymous ? {} : { Authorization: 'Bearer ' + token(id, role) }), ...(body ? { 'Content-Type': 'application/json' } : {}), ...headers }, body: body ? JSON.stringify(body) : undefined }); const text = await response.text(); let data; try { data = JSON.parse(text); } catch { data = text; } return { status: response.status, data, headers: response.headers }; }
+test('solo el administrador puede consultar el contador de visitas a la portada', async () => {
+  reset();
+  const summary = '/api/admin/website-visits';
+  const visit = '/api/website-visits';
+  assert.equal((await request(summary, { anonymous: true })).status, 401);
+  assert.equal((await request(summary, { id: 'operator' })).status, 403);
+  assert.equal((await request(summary, { id: 'customer' })).status, 403);
+  assert.deepEqual((await request(summary)).data, { today: 0, total: 0 });
+
+  const results = await Promise.all(Array.from({ length: 5 }, () =>
+    request(visit, { anonymous: true, method: 'POST' })
+  ));
+  assert.ok(results.every(result => result.status === 204 && result.data === ''));
+  assert.equal((await request(visit, {
+    anonymous: true, method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' },
+  })).status, 403);
+  assert.deepEqual((await request(summary)).data, { today: 5, total: 5 });
+});
+
 test('la comprobación pública de salud no revela la configuración interna de pagos o correo', async () => {
   const result = await request('/api/health', { anonymous: true });
   assert.equal(result.status, 200);
