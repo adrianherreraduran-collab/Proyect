@@ -107,6 +107,16 @@
         status.textContent = error.message || "Contador no disponible";
     }
   };
+  const visitDetail = document.getElementById("websiteVisitDetail");
+  const visitCard = document.getElementById("websiteVisits");
+  visitCard.addEventListener("click", () => {
+    visitDetail.open = true;
+    visitCard.setAttribute("aria-expanded", "true");
+    visitDetail.scrollIntoView({ behavior: "smooth", block: "start" });
+  });
+  visitDetail.addEventListener("toggle", () => {
+    visitCard.setAttribute("aria-expanded", String(visitDetail.open));
+  });
   document.getElementById("visitFilter").addEventListener("submit", (event) => {
     event.preventDefault();
     window.loadWebsiteVisits();
