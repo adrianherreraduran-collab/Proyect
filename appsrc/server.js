@@ -1039,6 +1039,25 @@ function normalizeProductImages(value=[],fallback=''){
 }
 function scoreSourceImage(url='',el=null){let s=0;const u=String(url).toLowerCase();const hint=String(el?.attr?.('class')||'')+' '+String(el?.attr?.('id')||'')+' '+String(el?.attr?.('alt')||'');if(/product|producto|gallery|galeria|zoom|main|principal|detail|detalle/i.test(hint))s+=5;if(/logo|icon|sprite|avatar|banner|payment|star|flag/i.test(u+' '+hint))s-=8;const w=Number(el?.attr?.('width')||0),h=Number(el?.attr?.('height')||0);if(w>=300||h>=300)s+=2;return s}
 function collectSourceImages($,prod,url){const found=[];const push=(v,score=0)=>{const abs=absoluteUrl(v,url);if(!abs||!/^https?:/i.test(abs))return;if(/logo|icon|sprite|favicon|payment|badge/i.test(abs))return;found.push({url:abs,score})};const j=Array.isArray(prod?.image)?prod.image:[prod?.image];j.filter(Boolean).forEach(v=>push(typeof v==='string'?v:(v?.url||v?.contentUrl||''),12));push($('meta[property="og:image"]').attr('content')||'',10);push($('link[rel="image_src"]').attr('href')||'',9);$('img').each((_,el)=>{const e=$(el);const src=e.attr('data-zoom-image')||e.attr('data-large')||e.attr('data-src')||e.attr('src')||'';push(src,scoreSourceImage(src,e))});const seen=new Set();return found.sort((a,b)=>b.score-a.score).filter(x=>{if(seen.has(x.url))return false;seen.add(x.url);return true}).slice(0,8).map(x=>({url:x.url,source:url,license:'Imagen de la ficha de origen: revisar permiso/licencia antes de publicar',author:'',origin:'source'}))}
+app.post('/api/website-visits', async (req, res) => {
+  if (req.get('Sec-Fetch-Site') && req.get('Sec-Fetch-Site') !== 'same-origin') return res.sendStatus(403);
+  try {
+    await persistence.websiteVisits(true);
+    res.sendStatus(204);
+  } catch (error) {
+    console.error('FVMarket website visit:', error.message);
+    res.sendStatus(503);
+  }
+});
+app.get('/api/admin/website-visits', admin, async (req, res) => {
+  try {
+    res.json(await persistence.websiteVisits());
+  } catch (error) {
+    console.error('FVMarket website visits:', error.message);
+    res.status(503).json({error: 'Contador de visitas no disponible'});
+  }
+});
+
 app.get('/api/admin/access',staffAccess,(req,res)=>{const role=req.user.role;res.json({role,roleLabel:STAFF_ROLE_LABELS[role]||'Cliente',permissions:{catalogView:['admin','catalog_manager','operator'].includes(role),catalogEdit:['admin','catalog_manager'].includes(role),ordersView:['admin','orders_manager'].includes(role),usersManage:role==='admin',settingsManage:role==='admin',warehouseTasks:['admin','catalog_manager','operator'].includes(role)}})});
 app.get('/api/admin/warehouse',staffCatalogView,(req,res)=>{const d=read();const names=new Map(d.users.filter(u=>STAFF_ROLE_KEYS.has(u.role)).map(u=>[u.id,u.name||u.username||u.email]));res.json(d.products.map(p=>({...p,warehouseStatus:normalizeWarehouseStatus(p.warehouseStatus,!!p.published),warehouseStatusLabel:WAREHOUSE_STATUS_LABELS[normalizeWarehouseStatus(p.warehouseStatus,!!p.published)],warehouseAssigneeName:p.warehouseAssignee?(names.get(p.warehouseAssignee)||p.warehouseAssignee):'Sin asignar'})))});
 app.put('/api/admin/warehouse/:id',staffWith('admin','catalog_manager','operator'),(req,res)=>{const d=read();const p=d.products.find(x=>x.id===req.params.id);if(!p)return res.status(404).json({error:'Producto no encontrado'});const role=req.user.role;const assignee=String(p.warehouseAssignee||'');if(role==='operator'&&assignee&&assignee!==req.user.id&&assignee!==String(req.user.username||''))return res.status(403).json({error:'Esta tarea está asignada a otro operador'});if(req.body.warehouseStatus!=null)p.warehouseStatus=normalizeWarehouseStatus(req.body.warehouseStatus,!!p.published);if(req.body.warehouseTask!=null)p.warehouseTask=String(req.body.warehouseTask||'').trim().slice(0,240);if(role==='operator'&&!p.warehouseAssignee)p.warehouseAssignee=req.user.id;if(req.body.warehouseAssignee!=null&&role!=='operator')p.warehouseAssignee=String(req.body.warehouseAssignee||'').trim().slice(0,100);save(d);res.json(p)});
