@@ -15,6 +15,8 @@ const {prepareImages} = require('./free_image_prep');
 const {parseRequiredWeightKg} = require('./product_weight_v1');
 const {registerProviderSourceRoutes} = require('./supplier_capture_v13');
 const persistence = require('./persistent_store_v17');
+const { locateVisit } = require('./visit_geolocation');
+const { visitRange, dayFormat } = require('./website_visit_stats');
 const databaseBackup = require('./database_backup_v1');
 const transactionalEmails = require('./transactional_emails');
 const operations = require('./operations_accounting_v1');
@@ -805,6 +807,7 @@ function legalPage(section='condiciones',settings={},returnsInformation=null){
     privacidad:{title:'Política de privacidad',body:`<h2>Responsable</h2>${sellerDetails}<h2>Datos y finalidades</h2><p>Tratamos los datos de contacto, facturación, entrega, pedido y pago necesarios para gestionar compras, facturas, atención al cliente, prevención del fraude y obligaciones legales. Para comprar necesitas una cuenta y verificar tu correo. La navegación del catálogo no exige registro.</p><h2>Opiniones de clientes</h2><p>Cuando publicas una valoración mostramos en la ficha del producto tu nombre reducido, la puntuación y el comentario. Solo pueden publicar opiniones los clientes con una compra verificada y puedes solicitar su rectificación o retirada.</p><h2>Base jurídica y conservación</h2><p>El tratamiento necesario para el pedido se basa en la ejecución del contrato; las obligaciones fiscales, en el cumplimiento legal; y las comunicaciones opcionales, en el consentimiento. Conservaremos la información durante los plazos necesarios para atender responsabilidades y obligaciones contables.</p><h2>Proveedores</h2><p>Usamos Stripe para pagos, RutaFV para transporte, Resend para correos transaccionales y Render para alojamiento. Solo se comparten los datos necesarios para prestar cada servicio.</p><h2>Derechos</h2><p>Puedes solicitar acceso, rectificación, supresión, oposición, limitación o portabilidad escribiendo a <a href="mailto:${esc(email)}">${esc(email)}</a>. También puedes reclamar ante la Agencia Española de Protección de Datos.</p>`},
   };
   Object.assign(pages,returnsPolicy.pages(settings));
+  pages.privacidad.body += '<h2>Estadísticas de visitas</h2><p>El contador interno registra visitas por fecha y ubicación aproximada. El servidor consulta GeoJS con la IP de conexión para estimar país, región y ciudad. El contador conserva únicamente recuentos agregados y no guarda direcciones IP ni coordenadas. La estimación puede corresponder al operador de Internet o a una VPN. Más información en <a href="https://www.geojs.io/privacy/">la política de privacidad de GeoJS</a>.</p>';
   pages.privacidad.body+='<h2>Asistente virtual</h2><p>El asistente ofrece ayuda sobre el catálogo y las compras. Las consultas de pedidos se limitan a la cuenta autenticada. FVMarket no guarda las conversaciones; el navegador conserva los mensajes únicamente mientras está abierta la conversación. Evita introducir datos personales, bancarios o contraseñas.</p>'+(assistantService.status().aiConfigured?'<p>Para responder preguntas generales sobre artículos usamos Cloudflare Workers AI. Se envían la pregunta y las fichas públicas necesarias; no enviamos tu perfil, pedidos, facturas ni datos internos de proveedores. Cloudflare indica que no usa este contenido para entrenar modelos sin consentimiento. El servicio se presta conforme a sus condiciones y acuerdo de tratamiento de datos. Las respuestas automáticas pueden contener errores; confirma las características en la ficha del artículo o contactando con FVMarket.</p>':'');
   const page={...(pages[section]||pages.condiciones)};
   if(section==='condiciones'&&returnsInformation)page.body=page.body.replace('<h2>6. Garantía legal</h2>',returnsPolicy.articleInformationHtml(returnsInformation)+'<h2>6. Garantía legal</h2>');
@@ -1042,7 +1045,9 @@ function collectSourceImages($,prod,url){const found=[];const push=(v,score=0)=>
 app.post('/api/website-visits', async (req, res) => {
   if (req.get('Sec-Fetch-Site') && req.get('Sec-Fetch-Site') !== 'same-origin') return res.sendStatus(403);
   try {
-    await persistence.websiteVisits(true);
+    const day = dayFormat.format(new Date());
+    const location = await locateVisit(req.ip);
+    await persistence.websiteVisits(true, { day, location });
     res.sendStatus(204);
   } catch (error) {
     console.error('FVMarket website visit:', error.message);
@@ -1051,8 +1056,10 @@ app.post('/api/website-visits', async (req, res) => {
 });
 app.get('/api/admin/website-visits', admin, async (req, res) => {
   try {
-    res.json(await persistence.websiteVisits());
+    const range = visitRange(req.query);
+    res.json(await persistence.websiteVisits(false, range));
   } catch (error) {
+    if (error.status === 400) return res.status(400).json({error: error.message});
     console.error('FVMarket website visits:', error.message);
     res.status(503).json({error: 'Contador de visitas no disponible'});
   }

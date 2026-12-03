@@ -41,7 +41,7 @@ test('solo el administrador puede consultar el contador de visitas a la portada'
   assert.equal((await request(summary, { anonymous: true })).status, 401);
   assert.equal((await request(summary, { id: 'operator' })).status, 403);
   assert.equal((await request(summary, { id: 'customer' })).status, 403);
-  assert.deepEqual((await request(summary)).data, { today: 0, total: 0 });
+  assert.equal((await request(summary)).data.total, 0);
 
   const results = await Promise.all(Array.from({ length: 5 }, () =>
     request(visit, { anonymous: true, method: 'POST' })
@@ -50,7 +50,12 @@ test('solo el administrador puede consultar el contador de visitas a la portada'
   assert.equal((await request(visit, {
     anonymous: true, method: 'POST', headers: { 'Sec-Fetch-Site': 'cross-site' },
   })).status, 403);
-  assert.deepEqual((await request(summary)).data, { today: 5, total: 5 });
+  const counts = (await request(summary)).data;
+  assert.equal(counts.today, 5);
+  assert.equal(counts.total, 5);
+  assert.equal(counts.locations[0].visits, 5);
+  assert.equal(counts.locations[0].country, '');
+  assert.equal((await request(summary + '?from=2026-02-31&to=2026-03-01')).status, 400);
 });
 
 test('la comprobación pública de salud no revela la configuración interna de pagos o correo', async () => {
