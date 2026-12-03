@@ -29,13 +29,16 @@ test('la pestaña de moderación permanece visible al restaurar la sesión del a
   const html = publicScript('admin.html');
   const source = html.slice(html.indexOf('function applyRoleUi('), html.indexOf('function showAdminLogin('));
   const tabs = ['catalog','products','orders','reviews'].map(view => ({dataset:{view},style:{},click(){}}));
-  const context = {document:{querySelectorAll:()=>tabs,querySelector:()=>null},FVM_ROLE_LABELS:{admin:'Admin'}};
+  const analytics = { websiteVisits: {hidden:false}, websiteVisitDetail: {hidden:false} };
+  const context = {document:{getElementById:id=>analytics[id],querySelectorAll:()=>tabs,querySelector:()=>null},FVM_ROLE_LABELS:{admin:'Admin'}};
   vm.runInNewContext(source,context);
   context.applyRoleUi('admin');
   assert.equal(tabs[3].style.display,'');
   for (const role of ['catalog_manager','orders_manager','operator']) {
     context.applyRoleUi(role);
     assert.equal(tabs[3].style.display,'none');
+    assert.equal(analytics.websiteVisits.hidden,true);
+    assert.equal(analytics.websiteVisitDetail.hidden,true);
   }
 });
 
